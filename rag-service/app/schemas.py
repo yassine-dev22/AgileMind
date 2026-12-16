@@ -1,5 +1,5 @@
 import re
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -45,3 +45,31 @@ class DocumentChunkCreate(BaseModel):
     content: str = Field(..., min_length=1)
     chunk_index: int = Field(default=0, ge=0)
     embedding: Optional[List[float]] = None
+
+
+class IngestRequest(BaseModel):
+    source_type: Literal["DecisionNote", "Task", "TaskStatusHistory", "AiInsight", "Sprint"] = Field(
+        ..., alias="sourceType", description="Supported project entity type"
+    )
+    project_id: int = Field(..., gt=0, alias="projectId", description="Project ID scope")
+    source_id: int = Field(..., gt=0, alias="sourceId", description="Entity source ID")
+    record: Dict[str, Any] = Field(..., description="Raw entity attributes to convert into chunks")
+
+    model_config = {
+        "populate_by_name": True
+    }
+
+    @field_validator("record")
+    @classmethod
+    def validate_non_empty_record(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        if not value:
+            raise ValueError("record must not be empty")
+        return value
+
+
+class IngestResponse(BaseModel):
+    status: str = Field(default="INGESTED")
+    source_type: str
+    source_id: int
+    project_id: int
+    chunks_upserted: int

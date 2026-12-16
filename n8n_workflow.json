@@ -13,7 +13,7 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 1,
       "position": [
-        250,
+        200,
         360
       ]
     },
@@ -27,8 +27,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
       "position": [
-        480,
-        500
+        440,
+        520
       ],
       "credentials": {
         "googlePalmApi": {
@@ -39,9 +39,9 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "=You are an elite agile project manager and risk assessor AI. Analyze the following sprint metrics:\n\nSprint ID: {{ $json.body.sprintId }}\nSprint Name: {{ $json.body.sprintName }}\nPlanned Points: {{ $json.body.plannedPoints }}\nCompleted Points: {{ $json.body.completedPoints }}\nVelocity Ratio: {{ $json.body.velocityRatio }}\nHealth Score: {{ $json.body.healthScore }}\nWorkload: {{ JSON.stringify($json.body.resourceWorkloads) }}\n\nGenerate structured insights for the team. Return exactly a JSON object (no markdown, no backticks, just raw JSON) with the following structure:\n{\n  \"sprintId\": {{ $json.body.sprintId }},\n  \"predictiveRisk\": \"Write a clear predictive risk alert outlining if they are on track to finish the sprint objective.\",\n  \"reassignmentSuggestions\": \"Suggest transferring specific tasks from overloaded members to underloaded members to optimize delivery.\",\n  \"historicalPatterns\": \"Identify bottlenecks or patterns like high review hours, capacity mismatch, or lagging completion ratios.\"\n}",
+        "text": "=You are an elite agile project manager and risk assessor AI. Analyze the following sprint metrics:\n\nProject ID: {{ $json.body.projectId }}\nSprint ID: {{ $json.body.sprintId }}\nSprint Name: {{ $json.body.sprintName }}\nSprint Status: {{ $json.body.activeSprintStatus }}\nPlanned Points: {{ $json.body.plannedPoints }}\nCompleted Points: {{ $json.body.completedPoints }}\nVelocity Ratio: {{ $json.body.velocityRatio }}\nHealth Score: {{ $json.body.healthScore }}\nWorkload Balance: {{ $json.body.workloadBalance }}\nRemaining Days: {{ $json.body.remainingDays }}\nHistorical Velocity Ratios: {{ JSON.stringify($json.body.historicalVelocity || []) }}\nBottlenecks: {{ JSON.stringify($json.body.bottlenecks || []) }}\nResource Workloads: {{ JSON.stringify($json.body.resourceWorkloads || []) }}\n\nGenerate structured insights for the team. Return ONLY a raw JSON object (no markdown, no backticks) with these exact keys:\n{\n  \"sprintId\": {{ $json.body.sprintId }},\n  \"predictiveRisk\": \"Write a clear predictive risk alert outlining whether the team can finish the sprint on time based on health score, remaining days, and velocity.\",\n  \"reassignmentSuggestions\": \"Suggest concrete task reassignments from overloaded members to underloaded members using the workload data.\",\n  \"historicalPatterns\": \"Identify bottlenecks, review delays, and velocity trends across historicalVelocity and bottlenecks.\"\n}",
         "options": {
-          "systemMessage": "You are a professional Agile Scrum Master and Sprint Coach. Always reply in strict JSON format as requested. Do not include markdown codeblocks in your response."
+          "systemMessage": "You are a professional Agile Scrum Master and Sprint Coach. Always reply in strict JSON format as requested. Never include markdown fences or commentary outside JSON."
         }
       },
       "id": "761665a3-7fa5-4702-8610-d09f7b0e1189",
@@ -49,7 +49,20 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.6,
       "position": [
-        460,
+        420,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhookBody = $('Webhook').item.json.body || {};\nconst rawOutput = String($json.output || '').trim();\nconst cleaned = rawOutput\n  .replace(/^```(?:json)?\\s*/i, '')\n  .replace(/```$/i, '')\n  .trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (err) {\n  throw new Error(`Invalid JSON returned by Gemini model: ${err.message}`);\n}\n\nconst clampText = (val, fallback) => {\n  const text = typeof val === 'string' && val.trim().length > 0 ? val.trim() : fallback;\n  return text.slice(0, 4000);\n};\n\nconst payload = {\n  sprintId: webhookBody.sprintId,\n  analysisRevision: webhookBody.analysisRevision,\n  predictiveRisk: clampText(parsed.predictiveRisk, 'Sprint health dropped below 60; review blocked items and scope.'),\n  reassignmentSuggestions: clampText(parsed.reassignmentSuggestions, 'Balance remaining subtasks across members with spare capacity.'),\n  historicalPatterns: clampText(parsed.historicalPatterns, 'Monitor review delays and historical velocity variance.')\n};\n\nreturn [{ json: payload }];"
+      },
+      "id": "9b2a4d11-2e57-4f8b-9c3d-5f6a1c8e4d12",
+      "name": "Validate & Normalize JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
         360
       ]
     },
@@ -71,7 +84,7 @@
         "sendBody": true,
         "contentType": "rawBody",
         "rawContentType": "application/json",
-        "body": "={{ JSON.stringify({ ...JSON.parse($json.output), sprintId: $('Webhook').item.json.body.sprintId, analysisRevision: $('Webhook').item.json.body.analysisRevision }) }}",
+        "body": "={{ JSON.stringify($json) }}",
         "options": {}
       },
       "id": "0172e2bc-cb7d-472e-836e-ea78b871c503",
@@ -79,7 +92,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        680,
+        900,
         360
       ]
     }
@@ -108,6 +121,17 @@
       ]
     },
     "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Validate & Normalize JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Normalize JSON": {
       "main": [
         [
           {

@@ -19,15 +19,18 @@ public class DecisionNoteService {
     private final DecisionNoteRepository decisionNoteRepository;
     private final TaskRepository taskRepository;
     private final AuthorizationService authorizationService;
+    private final ReingestionWebhookService reingestionWebhookService;
 
     public DecisionNoteService(
             DecisionNoteRepository decisionNoteRepository,
             TaskRepository taskRepository,
-            AuthorizationService authorizationService
+            AuthorizationService authorizationService,
+            ReingestionWebhookService reingestionWebhookService
     ) {
         this.decisionNoteRepository = decisionNoteRepository;
         this.taskRepository = taskRepository;
         this.authorizationService = authorizationService;
+        this.reingestionWebhookService = reingestionWebhookService;
     }
 
     public DecisionNote createDecisionNote(Long taskId, DecisionNoteRequestDTO dto) {
@@ -41,7 +44,9 @@ public class DecisionNoteService {
         note.setUser(user);
         note.setWhat(dto.getWhat().trim());
         note.setWhy(dto.getWhy().trim());
-        return decisionNoteRepository.save(note);
+        DecisionNote saved = decisionNoteRepository.save(note);
+        reingestionWebhookService.publishDecisionNoteCreated(saved);
+        return saved;
     }
 
     @Transactional(readOnly = true)

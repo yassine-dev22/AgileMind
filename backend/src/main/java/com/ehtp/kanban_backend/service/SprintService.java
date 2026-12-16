@@ -22,16 +22,19 @@ public class SprintService {
     private final WebhookDispatcherService webhookDispatcherService;
     private final ProjectMutationGuard mutationGuard;
     private final TaskRepository taskRepository;
+    private final ReingestionWebhookService reingestionWebhookService;
 
     public SprintService(SprintRepository sprintRepository, RequirementRepository requirementRepository,
                          AuthorizationService authorizationService, WebhookDispatcherService webhookDispatcherService,
-                         ProjectMutationGuard mutationGuard, TaskRepository taskRepository) {
+                         ProjectMutationGuard mutationGuard, TaskRepository taskRepository,
+                         ReingestionWebhookService reingestionWebhookService) {
         this.sprintRepository = sprintRepository;
         this.requirementRepository = requirementRepository;
         this.authorizationService = authorizationService;
         this.webhookDispatcherService = webhookDispatcherService;
         this.mutationGuard = mutationGuard;
         this.taskRepository = taskRepository;
+        this.reingestionWebhookService = reingestionWebhookService;
     }
 
     public Sprint createSprintForProject(Long projectId, SprintRequestDTO dto) {
@@ -111,6 +114,9 @@ public class SprintService {
         mutationGuard.updatePlanning(sprint);
         Sprint saved = sprintRepository.save(sprint);
         webhookDispatcherService.dispatchSprintMetrics(saved);
+        if (previous != Sprint.SprintStatus.DONE && target == Sprint.SprintStatus.DONE) {
+            reingestionWebhookService.publishSprintClosed(saved);
+        }
         return saved;
     }
 
@@ -132,6 +138,7 @@ public class SprintService {
         sprint.setSprintStatus(Sprint.SprintStatus.DONE);
         Sprint saved = sprintRepository.save(sprint);
         webhookDispatcherService.dispatchSprintMetrics(saved);
+        reingestionWebhookService.publishSprintClosed(saved);
         return saved;
     }
 
