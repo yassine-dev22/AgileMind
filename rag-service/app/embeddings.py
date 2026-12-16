@@ -36,7 +36,7 @@ def generate_local_fallback_embedding(text: str, dimension: int = 768) -> List[f
     return vector
 
 
-def get_embedding(text: str) -> List[float]:
+def get_embedding(text: str, task_type: str = "retrieval_query") -> List[float]:
     """
     Computes text embedding using Google text-embedding-004 if API key configured,
     otherwise gracefully falls back to deterministic local embedding.
@@ -50,7 +50,7 @@ def get_embedding(text: str) -> List[float]:
             result = genai.embed_content(
                 model=f"models/{settings.embedding_model}",
                 content=text,
-                task_type="retrieval_query"
+                task_type=task_type
             )
             embedding = result.get("embedding", [])
             if embedding and len(embedding) > 0:
