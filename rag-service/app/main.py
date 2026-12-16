@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Optional
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,8 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.chain import run_rag_chain
 from app.database import check_db_health
+from app.ingestion import ingest_entity
 from app.retrieval import retrieve_relevant_chunks
-from app.schemas import AskRequest, AskResponse
+from app.schemas import AskRequest, AskResponse, IngestRequest, IngestResponse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -93,6 +95,59 @@ def ask(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The AI Co-Pilot service encountered an internal error."
+        )
+
+
+def get_ingest_use_mock() -> bool:
+    """Allows test suites to switch /ingest into in-memory mock mode via INGEST_USE_MOCK."""
+    return os.getenv("INGEST_USE_MOCK", "false").lower() in ("true", "1", "yes")
+
+
+@app.post("/ingest", response_model=IngestResponse, tags=["RAG Ingestion"])
+def ingest(
+    request: IngestRequest,
+    _token: Optional[str] = Depends(verify_service_token),
+    use_mock: bool = Depends(get_ingest_use_mock)
+):
+    """
+    Protected re-ingestion endpoint triggered by n8n after DecisionNote creation or Sprint closure.
+    Chunks the entity record and performs an idempotent pgvector upsert.
+    """
+    logger.info(
+        f"Received /ingest for source_type={request.source_type}, "
+        f"source_id={request.source_id}, project_id={request.project_id}"
+    )
+
+    try:
+        enriched_record = {
+            **request.record,
+            "project_id": request.project_id,
+            "id": request.source_id,
+        }
+        result = ingest_entity(
+            source_type=request.source_type,
+            record=enriched_record,
+            use_mock=use_mock,
+        )
+        return IngestResponse(
+            status="INGESTED",
+            source_type=result["source_type"],
+            source_id=result["source_id"],
+            project_id=result["project_id"],
+            chunks_upserted=result["chunks_upserted"],
+        )
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(ve)
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error in /ingest: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Vector ingestion failed due to an upstream or database error."
         )
 
 

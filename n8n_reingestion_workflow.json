@@ -1,0 +1,99 @@
+{
+  "name": "AgileMind RAG Re-Ingestion Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agilemind-reingest",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4222-8333-000000000001",
+      "name": "Re-Ingestion Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nconst allowedTypes = ['DecisionNote', 'Sprint', 'Task', 'TaskStatusHistory', 'AiInsight'];\nconst sourceType = body.sourceType || body.source_type;\nconst projectId = Number(body.projectId || body.project_id);\nconst sourceId = Number(body.sourceId || body.source_id);\nconst record = body.record;\n\nif (!allowedTypes.includes(sourceType)) {\n  throw new Error(`Unsupported sourceType for re-ingestion: ${sourceType}`);\n}\nif (!Number.isInteger(projectId) || projectId <= 0) {\n  throw new Error(`Invalid projectId: ${projectId}`);\n}\nif (!Number.isInteger(sourceId) || sourceId <= 0) {\n  throw new Error(`Invalid sourceId: ${sourceId}`);\n}\nif (!record || typeof record !== 'object' || Object.keys(record).length === 0) {\n  throw new Error('Re-ingestion record payload cannot be empty');\n}\n\nreturn [{\n  json: {\n    source_type: sourceType,\n    project_id: projectId,\n    source_id: sourceId,\n    record: {\n      ...record,\n      project_id: projectId,\n      id: sourceId\n    }\n  }\n}];"
+      },
+      "id": "a1b2c3d4-1111-4222-8333-000000000002",
+      "name": "Validate & Format Ingest Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "rawBody",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4222-8333-000000000003",
+      "name": "POST FastAPI Ingest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Re-Ingestion Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & Format Ingest Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Format Ingest Payload": {
+      "main": [
+        [
+          {
+            "node": "POST FastAPI Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "agilemind-rag-reingestion-pipeline",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "active": true
+}
